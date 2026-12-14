@@ -1,1 +1,45 @@
+name: Build BlueCapeSync plugin
 
+on: [push, workflow_dispatch]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      # Works if you uploaded the plugin as a .zip OR as normal files.
+      # If there are several .zip files in the repo, the newest one is built (sorted by name).
+      - name: Find the project (unzips the newest .zip in the repo)
+        run: |
+          shopt -s nullglob
+          ZIP=$(ls *.zip 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$ZIP" ]; then
+            echo "Using $ZIP"
+            mkdir -p "_unzipped/${ZIP%.zip}"
+            unzip -q -o "$ZIP" -d "_unzipped/${ZIP%.zip}"
+          fi
+          BUILD_FILE=$(find . -name build.gradle -not -path './.git/*' | awk -F/ '{print NF, $0}' | sort -n | head -n 1 | cut -d' ' -f2-)
+          echo "Project is in: $(dirname "$BUILD_FILE")"
+          echo "PROJECT_DIR=$(dirname "$BUILD_FILE")" >> "$GITHUB_ENV"
+
+      - name: Install Gradle 9.2.1
+        run: |
+          wget -q https://services.gradle.org/distributions/gradle-9.2.1-bin.zip -O "$RUNNER_TEMP/gradle.zip"
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$HOME"
+          echo "$HOME/gradle-9.2.1/bin" >> "$GITHUB_PATH"
+
+      - name: Build
+        working-directory: ${{ env.PROJECT_DIR }}
+        run: gradle build --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BlueCapeSync-Paper
+          path: ${{ env.PROJECT_DIR }}/build/libs/*.jar
+          
